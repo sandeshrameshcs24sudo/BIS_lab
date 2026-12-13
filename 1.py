@@ -1,48 +1,47 @@
 import random
 
-random.seed(42)
+rng = random.Random(17)
+capacity = {"ICU": 20, "Ward": 80}
+# Synthetic daily queue: bed type, priority (1 first), hours waited.
+patients = [(kind, rng.randint(1, 3), rng.randint(1, 48))
+            for kind, count in (("ICU", 25), ("Ward", 92))
+            for _ in range(count)]
+size = len(patients)
 
-weights = [2, 3, 4, 5, 9]
-profits = [3, 4, 8, 8, 10]
-capacity = 10
-n = len(weights)
+def allocate(keys):
+    free = capacity.copy()
+    admitted = []
+    for i in sorted(range(size), key=lambda i: (patients[i][1], keys[i])):
+        kind = patients[i][0]
+        if free[kind]:
+            admitted.append(i)
+            free[kind] -= 1
+    return admitted, sum(free.values())
 
-def fitness(chromosome):
-    weight = sum(w * x for w, x in zip(weights, chromosome))
-    profit = sum(p * x for p, x in zip(profits, chromosome))
-    return profit if weight <= capacity else 0
+def cost(keys):
+    admitted, unused = allocate(keys)
+    waiting = set(range(size)).difference(admitted)
+    return sum(patients[i][2] for i in waiting) + 48 * unused
 
-population = [
-    [random.randint(0, 1) for _ in range(n)]
-    for _ in range(30)
-]
+population = [[rng.random() for _ in patients] for _ in range(32)]
+for generation in range(60):
+    parents = sorted(population, key=cost)[:8]
+    population = parents.copy()
+    while len(population) < 32:
+        a, b = rng.sample(parents, 2)
+        cut = rng.randrange(1, size)
+        child = a[:cut] + b[cut:]
+        for i in range(size):
+            if rng.random() < 0.04:
+                child[i] = rng.random()
+        population.append(child)
 
-for generation in range(100):
-    population.sort(key=fitness, reverse=True)
-    new_population = population[:2]
-
-    while len(new_population) < 30:
-        p1 = max(random.sample(population, 3), key=fitness)
-        p2 = max(random.sample(population, 3), key=fitness)
-
-        # Crossover
-        if random.random() < 0.8:
-            point = random.randint(1, n - 1)
-            child = p1[:point] + p2[point:]
-        else:
-            child = p1[:]
-
-        # Mutation
-        for i in range(n):
-            if random.random() < 0.1:
-                child[i] = 1 - child[i]
-
-        new_population.append(child)
-
-    population = new_population
-
-best = max(population, key=fitness)
-
-print("Selected items:", best)
-print("Total weight:", sum(w*x for w, x in zip(weights, best)))
-print("Maximum profit:", fitness(best))
+best = min(population, key=cost)
+admitted, unused = allocate(best)
+for kind in capacity:
+    ids = [i + 1 for i in admitted if patients[i][0] == kind]
+    print(kind, "beds allocated:", len(ids))
+waiting = sorted(set(range(size)).difference(admitted))
+print("Waiting patient IDs:", [i + 1 for i in waiting])
+print("Hours already waited by this queue:", cost(best) - 48 * unused)
+print("Unused beds:", unused)
